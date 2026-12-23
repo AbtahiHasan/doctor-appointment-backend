@@ -1,21 +1,25 @@
+import cookieParser from 'cookie-parser';
 import cors from 'cors';
 import express from 'express';
 import morgan from 'morgan';
-import { env } from './config/env';
+import { config } from './config';
+import authRouter from './modules/auth/auth.routes';
 import usersRouter from './modules/users/users.routes';
 import { errorHandler, notFound } from './shared/errorHandler';
 
 const app = express();
 
-app.use(cors());
+app.use(cors({ origin: config.app.frontendUrl, credentials: true }));
 app.use(express.json());
-app.use(morgan(env.NODE_ENV === 'development' ? 'dev' : 'combined'));
+app.use(cookieParser());
+app.use(morgan(config.app.isDevelopment ? 'dev' : 'combined'));
 
 app.get('/health', (_req, res) => {
   res.json({ success: true, message: 'OK', data: { status: 'healthy' } });
 });
 
 // ---- Modules (register each feature here) ----
+app.use('/api/auth', authRouter);
 app.use('/api/users', usersRouter);
 
 app.use(notFound);

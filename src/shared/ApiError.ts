@@ -17,6 +17,12 @@ export class ApiError extends Error {
   static notFound(message = 'Not found') {
     return new ApiError(httpStatus.NOT_FOUND, message);
   }
+  static unauthorized(message = 'Unauthorized') {
+    return new ApiError(httpStatus.UNAUTHORIZED, message);
+  }
+  static forbidden(message = 'Forbidden') {
+    return new ApiError(httpStatus.FORBIDDEN, message);
+  }
   static conflict(message = 'Conflict') {
     return new ApiError(httpStatus.CONFLICT, message);
   }

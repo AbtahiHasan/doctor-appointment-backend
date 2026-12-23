@@ -1,5 +1,6 @@
 import type { Request, Response } from 'express';
 import { asyncHandler } from '../../shared/asyncHandler';
+import { ApiError } from '../../shared/ApiError';
 import { sendSuccess } from '../../shared/ApiResponse';
 import { usersService } from './users.service';
 
@@ -10,7 +11,11 @@ export const usersController = {
   }),
 
   getById: asyncHandler(async (req: Request, res: Response) => {
-    const user = await usersService.getById(req.params.id as string);
+    const id = req.params.id as string;
+    if (req.user!.role !== 'ADMIN' && req.user!.id !== id) {
+      throw ApiError.forbidden('You can only access your own profile');
+    }
+    const user = await usersService.getById(id);
     return sendSuccess(res, user);
   }),
 };

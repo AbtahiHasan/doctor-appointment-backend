@@ -1,11 +1,13 @@
 import app from './app';
-import { env } from './config/env';
+import { config } from './config';
 import { prisma } from './prisma/client';
 
 async function main() {
   await prisma.$connect();
-  app.listen(env.PORT, () => {
-    console.log(`Server running on http://localhost:${env.PORT} (${env.NODE_ENV})`);
+  app.listen(config.app.port, () => {
+    console.log(
+      `Server running on http://localhost:${config.app.port} (${config.app.env})`,
+    );
   });
 }
 
