@@ -1,0 +1,218 @@
+import {
+  appointment_status,
+  slot_status,
+  type appointment_status as AppointmentStatus,
+  type Prisma,
+} from '@prisma/client';
+import { prisma } from '../../prisma/client';
+import { ApiError } from '../../shared/ApiError';
+
+const appointmentInclude = {
+  slot: {
+    include: {
+      doctor_profile: {
+        include: {
+          user: { select: { id: true, name: true, email: true, avatar_url: true } },
+          specialization: true,
+        },
+      },
+    },
+  },
+  patient: {
+    include: {
+      user: { select: { id: true, name: true, email: true, avatar_url: true } },
+    },
+  },
+} satisfies Prisma.AppointmentInclude;
+
+type Tx = Prisma.TransactionClient;
+
+async function notify(
+  tx: Tx,
+  userId: string,
+  appointmentId: string,
+  title: string,
+  message: string,
+) {
+  await tx.notification.create({
+    data: { user_id: userId, appointment_id: appointmentId, title, message },
+  });
+}
+
+async function getOrCreatePatientProfile(tx: Tx, userId: string) {
+  const existing = await tx.patientProfile.findUnique({ where: { user_id: userId } });
+  if (existing) return existing;
+  return tx.patientProfile.create({ data: { user_id: userId } });
+}
+
+async function transition(
+  appointmentId: string,
+  from: AppointmentStatus[],
+  apply: (tx: Tx, appt: Awaited<ReturnType<typeof findAppointment>>) => Promise<unknown>,
+) {
+  return prisma.$transaction(async (tx) => {
+    const appt = await findAppointment(tx, appointmentId);
+    if (!from.includes(appt.status)) {
+      throw ApiError.conflict(
+        `Appointment cannot be changed from status ${appt.status}`,
+      );
+    }
+    await apply(tx, appt);
+    return tx.appointment.findUniqueOrThrow({
+      where: { id: appointmentId },
+      include: appointmentInclude,
+    });
+  });
+}
+
+async function findAppointment(tx: Tx, id: string) {
+  const appt = await tx.appointment.findUnique({
+    where: { id },
+    include: {
+      slot: { include: { doctor_profile: { include: { user: true } } } },
+      patient: { include: { user: true } },
+    },
+  });
+  if (!appt) throw ApiError.notFound('Appointment not found');
+  return appt;
+}
+
+export const appointmentsService = {
+  async book(patientUserId: string, input: { slot_id: string; reason?: string }) {
+    return prisma.$transaction(async (tx) => {
+      const patientProfile = await getOrCreatePatientProfile(tx, patientUserId);
+      const slot = await tx.appointmentSlot.findUnique({
+        where: { id: input.slot_id },
+        include: { doctor_profile: true },
+      });
+      if (!slot) throw ApiError.notFound('Slot not found');
+      if (slot.status !== slot_status.AVAILABLE) {
+        throw ApiError.conflict('This slot is no longer available');
+      }
+
+      const appointment = await tx.appointment.create({
+        data: {
+          patient_id: patientProfile.id,
+          slot_id: slot.id,
+          reason: input.reason,
+          status: appointment_status.PENDING,
+          consultation_fee: slot.doctor_profile.consultation_fee ?? undefined,
+        },
+      });
+      await tx.appointmentSlot.update({
+        where: { id: slot.id },
+        data: { status: slot_status.BOOKED },
+      });
+      await notify(
+        tx,
+        slot.doctor_profile.user_id,
+        appointment.id,
+        'New appointment booking',
+        'A patient booked one of your slots. Please confirm or reject it.',
+      );
+
+      return tx.appointment.findUniqueOrThrow({
+        where: { id: appointment.id },
+        include: appointmentInclude,
+      });
+    });
+  },
+
+  async listForPatient(patientUserId: string, status?: AppointmentStatus) {
+    const profile = await prisma.patientProfile.findUnique({
+      where: { user_id: patientUserId },
+    });
+    if (!profile) return [];
+    return prisma.appointment.findMany({
+      where: { patient_id: profile.id, ...(status ? { status } : {}) },
+      include: appointmentInclude,
+      orderBy: [{ slot: { slot_date: 'desc' } }, { slot: { start_time: 'desc' } }],
+    });
+  },
+
+  async listForDoctor(doctorUserId: string, status?: AppointmentStatus) {
+    const doctor = await prisma.doctorProfile.findUnique({
+      where: { user_id: doctorUserId },
+    });
+    if (!doctor) throw ApiError.notFound('Doctor profile not found');
+    return prisma.appointment.findMany({
+      where: {
+        slot: { doctor_id: doctor.id },
+        ...(status ? { status } : {}),
+      },
+      include: appointmentInclude,
+      orderBy: [{ slot: { slot_date: 'asc' } }, { slot: { start_time: 'asc' } }],
+    });
+  },
+
+  async cancel(appointmentId: string, patientUserId: string, reason?: string) {
+    return transition(
+      appointmentId,
+      [appointment_status.PENDING, appointment_status.CONFIRMED],
+      async (tx, appt) => {
+        if (appt.patient.user_id !== patientUserId) {
+          throw ApiError.forbidden('You can only cancel your own appointments');
+        }
+        await tx.appointment.update({
+          where: { id: appt.id },
+          data: { status: appointment_status.CANCELLED, cancellation_reason: reason },
+        });
+        await tx.appointmentSlot.update({
+          where: { id: appt.slot_id },
+          data: { status: slot_status.AVAILABLE },
+        });
+        await notify(
+          tx,
+          appt.slot.doctor_profile.user_id,
+          appt.id,
+          'Appointment cancelled',
+          'A patient cancelled their appointment.',
+        );
+      },
+    );
+  },
+
+  async doctorAction(
+    appointmentId: string,
+    doctorUserId: string,
+    action: 'confirm' | 'reject' | 'complete',
+    rejectionReason?: string,
+  ) {
+    const fromMap: Record<typeof action, AppointmentStatus[]> = {
+      confirm: [appointment_status.PENDING],
+      reject: [appointment_status.PENDING],
+      complete: [appointment_status.CONFIRMED],
+    };
+    const toMap: Record<typeof action, AppointmentStatus> = {
+      confirm: appointment_status.CONFIRMED,
+      reject: appointment_status.REJECTED,
+      complete: appointment_status.COMPLETED,
+    };
+
+    return transition(appointmentId, fromMap[action], async (tx, appt) => {
+      if (appt.slot.doctor_profile.user_id !== doctorUserId) {
+        throw ApiError.forbidden('You can only manage your own appointments');
+      }
+      await tx.appointment.update({
+        where: { id: appt.id },
+        data: {
+          status: toMap[action],
+          ...(action === 'reject' ? { rejection_reason: rejectionReason } : {}),
+        },
+      });
+      if (action === 'reject') {
+        await tx.appointmentSlot.update({
+          where: { id: appt.slot_id },
+          data: { status: slot_status.AVAILABLE },
+        });
+      }
+      const label =
+        action === 'confirm'
+          ? 'Appointment confirmed'
+          : action === 'reject'
+            ? 'Appointment rejected'
+            : 'Appointment completed';
+      await notify(tx, appt.patient.user_id, appt.id, label, `Your appointment was ${action === 'complete' ? 'completed' : `${action}ed`}.`);
+    });
+  },
+};
