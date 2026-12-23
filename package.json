@@ -1,7 +1,7 @@
 {
   "name": "doctor-appointment",
   "version": "1.0.0",
-  "description": "Doctor appointment backend — Express + Prisma + Postgres (modular)",
+  "description": "Doctor appointment backend \u2014 Express + Prisma + Postgres (modular)",
   "main": "dist/server.js",
   "scripts": {
     "dev": "tsx watch src/server.ts",
@@ -9,7 +9,8 @@
     "start": "node dist/server.js",
     "prisma:generate": "prisma generate",
     "prisma:migrate": "prisma migrate dev",
-    "postinstall": "prisma generate"
+    "postinstall": "prisma generate",
+    "db:seed": "tsx prisma/seed.ts"
   },
   "dependencies": {
     "@prisma/client": "^6.19.3",
@@ -35,5 +36,8 @@
     "prisma": "^6.19.3",
     "tsx": "^4.23.16",
     "typescript": "^6.0.3"
+  },
+  "prisma": {
+    "seed": "tsx prisma/seed.ts"
   }
 }
