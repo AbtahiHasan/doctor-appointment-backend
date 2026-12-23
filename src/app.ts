@@ -6,6 +6,7 @@ import { config } from './config';
 import authRouter from './modules/auth/auth.routes';
 import appointmentsRouter from './modules/appointments/appointments.routes';
 import doctorsRouter from './modules/doctors/doctors.routes';
+import notificationsRouter from './modules/notifications/notifications.routes';
 import patientsRouter from './modules/patients/patients.routes';
 import specializationsRouter from './modules/specializations/specializations.routes';
 import usersRouter from './modules/users/users.routes';
@@ -28,6 +29,7 @@ app.use('/api/users', usersRouter);
 app.use('/api/specializations', specializationsRouter);
 app.use('/api/doctors', doctorsRouter);
 app.use('/api/appointments', appointmentsRouter);
+app.use('/api/notifications', notificationsRouter);
 app.use('/api/patients', patientsRouter);
 
 app.use(notFound);
