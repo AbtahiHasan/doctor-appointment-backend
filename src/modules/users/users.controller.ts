@@ -1,3 +1,4 @@
+import { user_role } from '@prisma/client';
 import type { Request, Response } from 'express';
 import { asyncHandler } from '../../shared/asyncHandler';
 import { ApiError } from '../../shared/ApiError';
@@ -12,7 +13,7 @@ export const usersController = {
 
   getById: asyncHandler(async (req: Request, res: Response) => {
     const id = req.params.id as string;
-    if (req.user!.role !== 'ADMIN' && req.user!.id !== id) {
+    if (req.user!.role !== user_role.ADMIN && req.user!.id !== id) {
       throw ApiError.forbidden('You can only access your own profile');
     }
     const user = await usersService.getById(id);

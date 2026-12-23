@@ -1,4 +1,4 @@
-import type { Prisma, User } from '@prisma/client';
+import { auth_provider, user_role, type Prisma, type User } from '@prisma/client';
 import bcrypt from 'bcryptjs';
 import type { Response } from 'express';
 import { config } from '../../config';
@@ -38,9 +38,9 @@ export const authService = {
         email: input.email,
         password_hash: passwordHash,
         phone: input.phone,
-        role: 'PATIENT',
+        role: user_role.PATIENT,
         auth_accounts: {
-          create: { provider: 'LOCAL', provider_account_id: input.email },
+          create: { provider: auth_provider.LOCAL, provider_account_id: input.email },
         },
         patient_profile: { create: {} },
       },
@@ -81,7 +81,10 @@ export const authService = {
     return prisma.$transaction(async (tx) => {
       const byAccount = await tx.authAccount.findUnique({
         where: {
-          provider_provider_account_id: { provider: 'GOOGLE', provider_account_id: profile.sub },
+          provider_provider_account_id: {
+            provider: auth_provider.GOOGLE,
+            provider_account_id: profile.sub,
+          },
         },
         include: { user: { select: publicUserSelect } },
       });
@@ -94,7 +97,11 @@ export const authService = {
       if (byEmail) {
         // Google proved ownership of this email — link the account to the existing user.
         await tx.authAccount.create({
-          data: { user_id: byEmail.id, provider: 'GOOGLE', provider_account_id: profile.sub },
+          data: {
+            user_id: byEmail.id,
+            provider: auth_provider.GOOGLE,
+            provider_account_id: profile.sub,
+          },
         });
         return tx.user.update({
           where: { id: byEmail.id },
@@ -111,10 +118,10 @@ export const authService = {
           name: profile.name,
           email: profile.email,
           avatar_url: profile.picture,
-          role: 'PATIENT',
+          role: user_role.PATIENT,
           is_verified: true,
           auth_accounts: {
-            create: { provider: 'GOOGLE', provider_account_id: profile.sub },
+            create: { provider: auth_provider.GOOGLE, provider_account_id: profile.sub },
           },
           patient_profile: { create: {} },
         },
