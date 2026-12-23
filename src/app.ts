@@ -4,6 +4,7 @@ import express from 'express';
 import morgan from 'morgan';
 import { config } from './config';
 import authRouter from './modules/auth/auth.routes';
+import patientsRouter from './modules/patients/patients.routes';
 import specializationsRouter from './modules/specializations/specializations.routes';
 import usersRouter from './modules/users/users.routes';
 import { errorHandler, notFound } from './shared/errorHandler';
@@ -23,6 +24,7 @@ app.get('/health', (_req, res) => {
 app.use('/api/auth', authRouter);
 app.use('/api/users', usersRouter);
 app.use('/api/specializations', specializationsRouter);
+app.use('/api/patients', patientsRouter);
 
 app.use(notFound);
 app.use(errorHandler);
