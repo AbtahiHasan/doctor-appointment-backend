@@ -12,7 +12,15 @@ export function validate(schema: ZodType, source: Source = 'body') {
         ApiError.badRequest('Validation failed', result.error.issues),
       );
     }
-    req[source] = result.data;
+    if (source === 'query') {
+      // Express 5 exposes `req.query` as a getter-only accessor.
+      Object.defineProperty(req, 'query', {
+        value: result.data,
+        configurable: true,
+      });
+    } else {
+      req[source] = result.data;
+    }
     next();
   };
 }
