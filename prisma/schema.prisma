@@ -1,0 +1,254 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum user_role {
+  PATIENT
+  DOCTOR
+  ADMIN
+}
+
+enum auth_provider {
+  LOCAL
+  GOOGLE
+}
+
+enum appointment_status {
+  PENDING
+  CONFIRMED
+  REJECTED
+  CANCELLED
+  COMPLETED
+}
+
+enum slot_status {
+  AVAILABLE
+  BOOKED
+  BLOCKED
+}
+
+enum payment_status {
+  PENDING
+  PAID
+  FAILED
+  CANCELLED
+  REFUNDED
+}
+
+enum payment_method {
+  SSLCOMMERZ
+}
+
+model User {
+  id            String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  name          String    @db.VarChar(100)
+  email         String    @unique @db.VarChar(255)
+  password_hash String?   @db.Text
+  phone         String?   @db.VarChar(20)
+  avatar_url    String?   @db.Text
+  role          user_role @default(PATIENT)
+  is_verified   Boolean   @default(false)
+  is_active     Boolean   @default(true)
+  created_at    DateTime  @default(now()) @db.Timestamp(6)
+  updated_at    DateTime  @updatedAt @db.Timestamp(6)
+
+  auth_accounts     AuthAccount[]
+  patient_profile   PatientProfile?
+  doctor_profile    DoctorProfile?
+  notifications     Notification[]
+  refresh_tokens    RefreshToken[]
+  processed_refunds Refund[]        @relation("RefundProcessor")
+
+  @@map("users")
+}
+
+model AuthAccount {
+  id                  String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  user_id             String        @db.Uuid
+  provider            auth_provider
+  provider_account_id String?       @db.VarChar(255)
+  created_at          DateTime      @default(now()) @db.Timestamp(6)
+
+  user User @relation(fields: [user_id], references: [id], onDelete: Cascade)
+
+  @@unique([provider, provider_account_id])
+  @@unique([user_id, provider])
+  @@map("auth_accounts")
+}
+
+model PatientProfile {
+  id            String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  user_id       String    @unique @db.Uuid
+  date_of_birth DateTime? @db.Date
+  address       String?   @db.Text
+  created_at    DateTime  @default(now()) @db.Timestamp(6)
+  updated_at    DateTime  @updatedAt @db.Timestamp(6)
+
+  user         User          @relation(fields: [user_id], references: [id], onDelete: Cascade)
+  appointments Appointment[]
+  payments     Payment[]
+
+  @@map("patient_profiles")
+}
+
+model Specialization {
+  id          String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  name        String   @unique @db.VarChar(100)
+  description String?  @db.Text
+  created_at  DateTime @default(now()) @db.Timestamp(6)
+
+  doctor_profiles DoctorProfile[]
+
+  @@map("specializations")
+}
+
+model DoctorProfile {
+  id                     String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  user_id                String   @unique @db.Uuid
+  specialization_id      String   @db.Uuid
+  medical_license_number String   @unique @db.VarChar(100)
+  qualification          String?  @db.VarChar(255)
+  experience_years       Int?
+  bio                    String?  @db.Text
+  consultation_fee       Decimal? @db.Decimal(10, 2)
+  is_approved            Boolean  @default(false)
+  created_at             DateTime @default(now()) @db.Timestamp(6)
+  updated_at             DateTime @updatedAt @db.Timestamp(6)
+
+  user           User                 @relation(fields: [user_id], references: [id], onDelete: Cascade)
+  specialization Specialization       @relation(fields: [specialization_id], references: [id])
+  availability   DoctorAvailability[]
+  slots          AppointmentSlot[]
+
+  @@map("doctor_profiles")
+}
+
+model DoctorAvailability {
+  id                    String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  doctor_id             String   @db.Uuid
+  day_of_week           Int
+  start_time            DateTime @db.Time(6)
+  end_time              DateTime @db.Time(6)
+  slot_duration_minutes Int      @default(30)
+  is_active             Boolean  @default(true)
+  created_at            DateTime @default(now()) @db.Timestamp(6)
+
+  doctor_profile DoctorProfile @relation(fields: [doctor_id], references: [id], onDelete: Cascade)
+
+  @@map("doctor_availability")
+}
+
+model AppointmentSlot {
+  id         String      @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  doctor_id  String      @db.Uuid
+  slot_date  DateTime    @db.Date
+  start_time DateTime    @db.Time(6)
+  end_time   DateTime    @db.Time(6)
+  status     slot_status @default(AVAILABLE)
+  created_at DateTime    @default(now()) @db.Timestamp(6)
+
+  doctor_profile DoctorProfile @relation(fields: [doctor_id], references: [id])
+  appointments   Appointment[]
+
+  @@unique([doctor_id, slot_date, start_time])
+  @@map("appointment_slots")
+}
+
+model Appointment {
+  id                  String             @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  patient_id          String             @db.Uuid
+  slot_id             String             @db.Uuid
+  reason              String?            @db.Text
+  status              appointment_status @default(PENDING)
+  rejection_reason    String?            @db.Text
+  cancellation_reason String?            @db.Text
+  consultation_fee    Decimal?           @db.Decimal(10, 2)
+  created_at          DateTime           @default(now()) @db.Timestamp(6)
+  updated_at          DateTime           @updatedAt @db.Timestamp(6)
+
+  patient       PatientProfile  @relation(fields: [patient_id], references: [id])
+  slot          AppointmentSlot @relation(fields: [slot_id], references: [id])
+  notifications Notification[]
+  payments      Payment[]
+
+  @@index([patient_id])
+  @@index([slot_id])
+  @@index([status])
+  @@map("appointments")
+}
+
+model Notification {
+  id             String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  user_id        String   @db.Uuid
+  appointment_id String?  @db.Uuid
+  title          String   @db.VarChar(255)
+  message        String   @db.Text
+  is_read        Boolean  @default(false)
+  created_at     DateTime @default(now()) @db.Timestamp(6)
+
+  user        User         @relation(fields: [user_id], references: [id], onDelete: Cascade)
+  appointment Appointment? @relation(fields: [appointment_id], references: [id], onDelete: Cascade)
+
+  @@map("notifications")
+}
+
+model RefreshToken {
+  id         String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  user_id    String    @db.Uuid
+  token_hash String    @unique @db.Text
+  expires_at DateTime  @db.Timestamp(6)
+  revoked_at DateTime? @db.Timestamp(6)
+  created_at DateTime  @default(now()) @db.Timestamp(6)
+
+  user User @relation(fields: [user_id], references: [id], onDelete: Cascade)
+
+  @@map("refresh_tokens")
+}
+
+model Payment {
+  id                  String         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  appointment_id      String         @db.Uuid
+  patient_id          String         @db.Uuid
+  transaction_id      String         @unique @db.VarChar(255)
+  amount              Decimal        @db.Decimal(10, 2)
+  currency            String         @default("BDT") @db.VarChar(3)
+  payment_method      payment_method @default(SSLCOMMERZ)
+  status              payment_status @default(PENDING)
+  session_key         String?        @db.Text
+  validation_id       String?        @db.VarChar(255)
+  bank_transaction_id String?        @db.VarChar(255)
+  card_type           String?        @db.VarChar(100)
+  paid_at             DateTime?      @db.Timestamptz(6)
+  created_at          DateTime       @default(now()) @db.Timestamptz(6)
+  updated_at          DateTime       @updatedAt @db.Timestamptz(6)
+
+  appointment Appointment    @relation(fields: [appointment_id], references: [id])
+  patient     PatientProfile @relation(fields: [patient_id], references: [id])
+  refunds     Refund[]
+
+  @@index([appointment_id])
+  @@index([patient_id])
+  @@index([status])
+  @@map("payments")
+}
+
+model Refund {
+  id           String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  payment_id   String   @db.Uuid
+  amount       Decimal  @db.Decimal(10, 2)
+  reason       String?  @db.Text
+  status       String   @default("PENDING") @db.VarChar(30)
+  processed_by String?  @db.Uuid
+  created_at   DateTime @default(now()) @db.Timestamptz(6)
+  updated_at   DateTime @updatedAt @db.Timestamptz(6)
+
+  payment   Payment @relation(fields: [payment_id], references: [id])
+  processor User?   @relation("RefundProcessor", fields: [processed_by], references: [id], onDelete: SetNull)
+
+  @@map("refunds")
+}
