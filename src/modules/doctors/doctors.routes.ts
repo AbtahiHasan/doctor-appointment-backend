@@ -27,6 +27,12 @@ router.delete('/me/availability/:id', requireRole(user_role.DOCTOR), validate(id
 router.get('/', validate(listDoctorsQuerySchema, 'query'), doctorsController.list);
 router.post('/', requireRole(user_role.ADMIN), validate(createDoctorSchema), doctorsController.create);
 router.get('/:id', validate(idParamSchema, 'params'), doctorsController.getById);
+router.delete(
+  '/:id',
+  requireRole(user_role.ADMIN),
+  validate(idParamSchema, 'params'),
+  doctorsController.remove,
+);
 router.post(
   '/:id/slots/generate',
   requireRole(user_role.DOCTOR, user_role.ADMIN),

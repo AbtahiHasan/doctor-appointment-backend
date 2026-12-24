@@ -22,6 +22,11 @@ export const doctorsController = {
     return sendSuccess(res, await doctorsService.getById(req.params.id as string));
   }),
 
+  remove: asyncHandler(async (req: Request, res: Response) => {
+    await doctorsService.removeDoctor(req.params.id as string);
+    return sendSuccess(res, null, httpStatus.OK, 'Doctor deleted');
+  }),
+
   getMyProfile: asyncHandler(async (req: Request, res: Response) => {
     return sendSuccess(res, await doctorsService.getProfileByUserId(req.user!.id));
   }),

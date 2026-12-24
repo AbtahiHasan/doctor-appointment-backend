@@ -116,6 +116,41 @@ export const doctorsService = {
     return doctor;
   },
 
+  async removeDoctor(id: string) {
+    return prisma.$transaction(async (tx) => {
+      const doctor = await tx.doctorProfile.findUnique({ where: { id } });
+      if (!doctor) throw ApiError.notFound('Doctor not found');
+
+      const appointmentCount = await tx.appointment.count({
+        where: { slot: { doctor_id: id } },
+      });
+      if (appointmentCount > 0) {
+        throw ApiError.conflict(
+          'This doctor has appointment history and cannot be deleted. Revoke their approval or change their role instead.',
+        );
+      }
+
+      await tx.appointmentSlot.deleteMany({ where: { doctor_id: id } });
+      await tx.doctorProfile.delete({ where: { id } });
+      await tx.patientProfile.upsert({
+        where: { user_id: doctor.user_id },
+        update: {},
+        create: { user_id: doctor.user_id },
+      });
+      await tx.user.update({
+        where: { id: doctor.user_id },
+        data: { role: user_role.PATIENT },
+      });
+      // Force a fresh login so the access token no longer carries DOCTOR.
+      await tx.refreshToken.updateMany({
+        where: { user_id: doctor.user_id, revoked_at: null },
+        data: { revoked_at: new Date() },
+      });
+
+      return { id };
+    });
+  },
+
   async getProfileByUserId(userId: string) {
     const doctor = await prisma.doctorProfile.findUnique({
       where: { user_id: userId },
