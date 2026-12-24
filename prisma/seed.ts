@@ -5,6 +5,8 @@ import { prisma } from '../src/prisma/client';
 import { doctorsService } from '../src/modules/doctors/doctors.service';
 
 const DOCTOR_PASSWORD = 'Doctor@123';
+const ADMIN_PASSWORD = 'Admin@123';
+const ADMIN_EMAIL = 'admin@admin.local';
 
 interface DoctorSeed {
   name: string;
@@ -238,7 +240,40 @@ async function seedDoctor(seed: DoctorSeed, specializationId: string) {
   return profile;
 }
 
+async function seedAdmin() {
+  const passwordHash = await bcrypt.hash(ADMIN_PASSWORD, config.auth.bcryptRounds);
+  const existing = await prisma.user.findUnique({ where: { email: ADMIN_EMAIL } });
+
+  if (existing) {
+    await prisma.user.update({
+      where: { id: existing.id },
+      data: {
+        role: user_role.ADMIN,
+        is_verified: true,
+        is_active: true,
+      },
+    });
+  } else {
+    await prisma.user.create({
+      data: {
+        name: 'System Admin',
+        email: ADMIN_EMAIL,
+        password_hash: passwordHash,
+        role: user_role.ADMIN,
+        is_verified: true,
+        is_active: true,
+        auth_accounts: {
+          create: { provider: auth_provider.LOCAL, provider_account_id: ADMIN_EMAIL },
+        },
+      },
+    });
+  }
+
+  console.log(`Seeded admin ${ADMIN_EMAIL} (password: ${ADMIN_PASSWORD})`);
+}
+
 async function main() {
+  await seedAdmin();
   const specializations = await seedSpecializations();
   for (const seed of DOCTORS) {
     const specId = specializations.get(seed.specializationName);

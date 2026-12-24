@@ -3,6 +3,7 @@ import cors from 'cors';
 import express from 'express';
 import morgan from 'morgan';
 import { config } from './config';
+import adminRouter from './modules/admin/admin.routes';
 import authRouter from './modules/auth/auth.routes';
 import appointmentsRouter from './modules/appointments/appointments.routes';
 import doctorsRouter from './modules/doctors/doctors.routes';
@@ -28,6 +29,7 @@ app.get('/health', (_req, res) => {
 
 // ---- Modules (register each feature here) ----
 app.use('/api/auth', authRouter);
+app.use('/api/admin', adminRouter);
 app.use('/api/users', usersRouter);
 app.use('/api/public', publicRouter);
 app.use('/api/specializations', specializationsRouter);

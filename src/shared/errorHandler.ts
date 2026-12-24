@@ -20,16 +20,24 @@ export function errorHandler(
     });
   }
 
+  const prismaCode =
+    typeof err === 'object' && err !== null && 'code' in err
+      ? (err as { code?: unknown }).code
+      : undefined;
+
   // Prisma unique-constraint violation
-  if (
-    typeof err === 'object' &&
-    err !== null &&
-    'code' in err &&
-    (err as { code?: unknown }).code === 'P2002'
-  ) {
+  if (prismaCode === 'P2002') {
     return res.status(httpStatus.CONFLICT).json({
       success: false,
       message: 'A record with this value already exists',
+    });
+  }
+
+  // Prisma foreign-key violation (e.g. deleting a specialization in use)
+  if (prismaCode === 'P2003') {
+    return res.status(httpStatus.CONFLICT).json({
+      success: false,
+      message: 'This record is still referenced by other data and cannot be deleted',
     });
   }
 

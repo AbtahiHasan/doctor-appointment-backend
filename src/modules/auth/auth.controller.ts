@@ -38,7 +38,7 @@ export const authController = {
       const roleHomePaths: Record<user_role, string> = {
         [user_role.PATIENT]: '/dashboard',
         [user_role.DOCTOR]: '/doctor',
-        [user_role.ADMIN]: '/',
+        [user_role.ADMIN]: '/admin',
       };
       const frontendUrl = config.app.frontendUrl.replace(/\/$/, '');
       res.redirect(`${frontendUrl}${roleHomePaths[authUser.role]}`);
