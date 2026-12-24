@@ -1,3 +1,4 @@
+import { user_role } from '@prisma/client';
 import httpStatus from 'http-status';
 import type { Request, Response } from 'express';
 import { config } from '../../config';
@@ -34,7 +35,13 @@ export const authController = {
       }
       const { authUser } = await authService.handleGoogleCallback(code);
       await issueTokens(res, authUser);
-      res.redirect(config.app.frontendUrl);
+      const roleHomePaths: Record<user_role, string> = {
+        [user_role.PATIENT]: '/dashboard',
+        [user_role.DOCTOR]: '/doctor',
+        [user_role.ADMIN]: '/',
+      };
+      const frontendUrl = config.app.frontendUrl.replace(/\/$/, '');
+      res.redirect(`${frontendUrl}${roleHomePaths[authUser.role]}`);
     } catch (err) {
       console.error('Google callback failed:', err);
       res.redirect(`${config.app.frontendUrl}/login?error=google_auth_failed`);
