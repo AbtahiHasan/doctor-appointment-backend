@@ -1,5 +1,6 @@
 import httpStatus from 'http-status';
 import type { Response } from 'express';
+import { buildPaginationMeta, type PaginatedResult } from './pagination';
 
 export function sendSuccess<T>(
   res: Response,
@@ -11,4 +12,12 @@ export function sendSuccess<T>(
   return res
     .status(statusCode)
     .json({ success: true, message, data, ...(meta !== undefined ? { meta } : {}) });
+}
+
+export function sendPaginated<T>(
+  res: Response,
+  result: PaginatedResult<T>,
+  message = 'OK',
+): Response {
+  return sendSuccess(res, result.items, httpStatus.OK, message, buildPaginationMeta(result));
 }

@@ -1,6 +1,7 @@
 import { slot_status, type Prisma } from '@prisma/client';
 import { prisma } from '../../prisma/client';
 import { ApiError } from '../../shared/ApiError';
+import { getPaginationArgs } from '../../shared/pagination';
 import type { ListPublicDoctorsQuery } from './public.validation';
 
 const publicDoctorSelect = {
@@ -117,8 +118,7 @@ export const publicService = {
         where,
         select: publicDoctorSelect,
         orderBy: orderByMap[query.sort],
-        skip: (query.page - 1) * query.limit,
-        take: query.limit,
+        ...getPaginationArgs(query.page, query.limit),
       }),
       prisma.doctorProfile.count({ where }),
     ]);

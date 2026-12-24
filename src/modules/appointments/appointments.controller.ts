@@ -1,7 +1,7 @@
 import httpStatus from 'http-status';
 import type { Request, Response } from 'express';
 import { asyncHandler } from '../../shared/asyncHandler';
-import { sendSuccess } from '../../shared/ApiResponse';
+import { sendPaginated, sendSuccess } from '../../shared/ApiResponse';
 import { appointmentsService } from './appointments.service';
 import type { ListAppointmentsQuery } from './appointments.validation';
 
@@ -12,16 +12,11 @@ export const appointmentsController = {
   }),
 
   listMine: asyncHandler(async (req: Request, res: Response) => {
-    const { items, total, page, limit } = await appointmentsService.listForPatient(
+    const result = await appointmentsService.listForPatient(
       req.user!.id,
       req.query as unknown as ListAppointmentsQuery,
     );
-    return sendSuccess(res, items, httpStatus.OK, 'OK', {
-      page,
-      limit,
-      total,
-      totalPages: Math.max(1, Math.ceil(total / limit)),
-    });
+    return sendPaginated(res, result);
   }),
 
   getMine: asyncHandler(async (req: Request, res: Response) => {
@@ -32,16 +27,11 @@ export const appointmentsController = {
   }),
 
   listForDoctor: asyncHandler(async (req: Request, res: Response) => {
-    const { items, total, page, limit } = await appointmentsService.listForDoctor(
+    const result = await appointmentsService.listForDoctor(
       req.user!.id,
       req.query as unknown as ListAppointmentsQuery,
     );
-    return sendSuccess(res, items, httpStatus.OK, 'OK', {
-      page,
-      limit,
-      total,
-      totalPages: Math.max(1, Math.ceil(total / limit)),
-    });
+    return sendPaginated(res, result);
   }),
 
   cancel: asyncHandler(async (req: Request, res: Response) => {

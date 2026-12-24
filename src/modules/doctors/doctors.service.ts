@@ -3,6 +3,7 @@ import bcrypt from 'bcryptjs';
 import { config } from '../../config';
 import { prisma } from '../../prisma/client';
 import { ApiError } from '../../shared/ApiError';
+import { getPaginationArgs } from '../../shared/pagination';
 import type {
   CreateAvailabilityInput,
   CreateDoctorInput,
@@ -98,8 +99,7 @@ export const doctorsService = {
         where,
         include: doctorInclude,
         orderBy,
-        skip: (query.page - 1) * query.limit,
-        take: query.limit,
+        ...getPaginationArgs(query.page, query.limit),
       }),
       prisma.doctorProfile.count({ where }),
     ]);

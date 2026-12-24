@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { paginationQueryFields } from '../../shared/pagination';
 
 export const publicIdParamSchema = z.object({
   id: z.string().uuid('Invalid id'),
@@ -15,7 +16,7 @@ export const publicDoctorSortSchema = z.enum([
 export const listPublicDoctorsQuerySchema = z.object({
   specialization_id: z.string().uuid().optional(),
   q: z.string().trim().max(100).optional(),
-  page: z.coerce.number().int().min(1).default(1),
+  ...paginationQueryFields,
   limit: z.coerce.number().int().min(1).max(100).default(9),
   sort: publicDoctorSortSchema.default('newest'),
 });

@@ -7,6 +7,7 @@ import {
 import { prisma } from '../../prisma/client';
 import type { ListAppointmentsQuery } from './appointments.validation';
 import { ApiError } from '../../shared/ApiError';
+import { getPaginationArgs } from '../../shared/pagination';
 
 const appointmentInclude = {
   slot: {
@@ -146,8 +147,7 @@ export const appointmentsService = {
         where,
         include: appointmentInclude,
         orderBy: [{ slot: { slot_date: dir } }, { slot: { start_time: dir } }],
-        skip: (page - 1) * limit,
-        take: limit,
+        ...getPaginationArgs(page, limit),
       }),
       prisma.appointment.count({ where }),
     ]);
@@ -191,8 +191,7 @@ export const appointmentsService = {
         where,
         include: appointmentInclude,
         orderBy: [{ slot: { slot_date: dir } }, { slot: { start_time: dir } }],
-        skip: (page - 1) * limit,
-        take: limit,
+        ...getPaginationArgs(page, limit),
       }),
       prisma.appointment.count({ where }),
     ]);
