@@ -1,4 +1,4 @@
-import { appointment_status, user_role } from '@prisma/client';
+import { appointment_status, payment_status, user_role } from '@prisma/client';
 import { z } from 'zod';
 import { config } from '../../config';
 import { paginationQueryFields } from '../../shared/pagination';
@@ -45,6 +45,17 @@ export const listUsersQuerySchema = z.object({
   role: z.enum(user_role).optional(),
   is_active: booleanQuery.optional(),
   ...paginationQueryFields,
+});
+
+export const listPaymentsQuerySchema = z.object({
+  status: z.enum(payment_status).optional(),
+  q: z.string().trim().max(100).optional(),
+  from: dateString.optional(),
+  to: dateString.optional(),
+  ...paginationQueryFields,
+  sort: z
+    .enum(['newest', 'oldest', 'amount_desc', 'amount_asc'])
+    .default('newest'),
 });
 
 export const updateDoctorApprovalSchema = z.object({
@@ -102,6 +113,7 @@ export type ListDoctorsQuery = z.infer<typeof listDoctorsQuerySchema>;
 export type ListAppointmentsQuery = z.infer<typeof listAppointmentsQuerySchema>;
 export type ListPatientsQuery = z.infer<typeof listPatientsQuerySchema>;
 export type ListUsersQuery = z.infer<typeof listUsersQuerySchema>;
+export type ListPaymentsQuery = z.infer<typeof listPaymentsQuerySchema>;
 export type UpdateDoctorApprovalInput = z.infer<typeof updateDoctorApprovalSchema>;
 export type UpdateDoctorInput = z.infer<typeof updateDoctorSchema>;
 export type UpdateUserInput = z.infer<typeof updateUserSchema>;

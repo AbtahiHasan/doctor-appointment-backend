@@ -1,5 +1,5 @@
 import bcrypt from 'bcryptjs';
-import { user_role, type Prisma } from '@prisma/client';
+import { payment_status, slot_status, user_role, type Prisma } from '@prisma/client';
 import { config } from '../../config';
 import { prisma } from '../../prisma/client';
 import { ApiError } from '../../shared/ApiError';
@@ -9,6 +9,7 @@ import type {
   ListAppointmentsQuery,
   ListDoctorsQuery,
   ListPatientsQuery,
+  ListPaymentsQuery,
   ListUsersQuery,
   UpdateDoctorInput,
   UpdateUserInput,
@@ -48,7 +49,41 @@ const adminAppointmentInclude = {
       },
     },
   },
+  payments: {
+    orderBy: { created_at: 'desc' },
+    take: 1,
+    select: {
+      id: true,
+      status: true,
+      amount: true,
+      currency: true,
+      transaction_id: true,
+      paid_at: true,
+    },
+  },
 } satisfies Prisma.AppointmentInclude;
+
+const adminPaymentInclude = {
+  appointment: {
+    include: {
+      slot: {
+        include: {
+          doctor_profile: {
+            include: {
+              user: { select: { id: true, name: true, email: true, avatar_url: true } },
+              specialization: { select: { id: true, name: true } },
+            },
+          },
+        },
+      },
+      patient: {
+        include: {
+          user: { select: { id: true, name: true, email: true, avatar_url: true } },
+        },
+      },
+    },
+  },
+} satisfies Prisma.PaymentInclude;
 
 const adminUserSelect = {
   ...publicUserSelect,
@@ -95,6 +130,11 @@ function parseDateUTC(date: string): Date {
   return new Date(Date.UTC(year, month - 1, day));
 }
 
+/** Last millisecond of the given `YYYY-MM-DD` day, so `to` is inclusive. */
+function endOfDateUTC(date: string): Date {
+  return new Date(parseDateUTC(date).getTime() + 24 * 60 * 60 * 1000 - 1);
+}
+
 export const adminService = {
   async stats() {
     const [
@@ -109,6 +149,7 @@ export const adminService = {
       statusGroups,
       todayAppointments,
       totalAppointments,
+      paymentGroups,
     ] = await Promise.all([
       prisma.user.count(),
       prisma.user.count({ where: { is_active: true } }),
@@ -121,6 +162,11 @@ export const adminService = {
       prisma.appointment.groupBy({ by: ['status'], _count: { _all: true } }),
       prisma.appointment.count({ where: { slot: { slot_date: todayUTC() } } }),
       prisma.appointment.count(),
+      prisma.payment.groupBy({
+        by: ['status'],
+        _count: { _all: true },
+        _sum: { amount: true },
+      }),
     ]);
 
     const byStatus = {
@@ -133,6 +179,25 @@ export const adminService = {
     for (const group of statusGroups) {
       byStatus[group.status] = group._count._all;
     }
+
+    const paymentByStatus = {
+      PENDING: 0,
+      PAID: 0,
+      FAILED: 0,
+      CANCELLED: 0,
+      REFUNDED: 0,
+    };
+    for (const group of paymentGroups) {
+      paymentByStatus[group.status] = group._count._all;
+    }
+
+    const totalPayments = paymentGroups.reduce(
+      (sum, group) => sum + group._count._all,
+      0,
+    );
+    const paidGroup = paymentGroups.find(
+      (group) => group.status === payment_status.PAID,
+    );
 
     return {
       users: {
@@ -151,6 +216,11 @@ export const adminService = {
         total: totalAppointments,
         today: todayAppointments,
         ...byStatus,
+      },
+      payments: {
+        total: totalPayments,
+        ...paymentByStatus,
+        revenue: Number(paidGroup?._sum.amount ?? 0),
       },
       specializations,
     };
@@ -350,6 +420,103 @@ export const adminService = {
     ]);
 
     return { items, total, page: query.page, limit: query.limit };
+  },
+
+  async listPayments(query: ListPaymentsQuery) {
+    const where: Prisma.PaymentWhereInput = {
+      ...(query.status ? { status: query.status } : {}),
+      ...(query.from || query.to
+        ? {
+            created_at: {
+              ...(query.from ? { gte: parseDateUTC(query.from) } : {}),
+              ...(query.to
+                ? { lte: endOfDateUTC(query.to) }
+                : {}),
+            },
+          }
+        : {}),
+      ...(query.q
+        ? {
+            OR: [
+              { transaction_id: { contains: query.q, mode: 'insensitive' as const } },
+              {
+                appointment: {
+                  patient: {
+                    user: { name: { contains: query.q, mode: 'insensitive' as const } },
+                  },
+                },
+              },
+              {
+                appointment: {
+                  patient: {
+                    user: { email: { contains: query.q, mode: 'insensitive' as const } },
+                  },
+                },
+              },
+              {
+                appointment: {
+                  slot: {
+                    doctor_profile: {
+                      user: {
+                        name: { contains: query.q, mode: 'insensitive' as const },
+                      },
+                    },
+                  },
+                },
+              },
+            ],
+          }
+        : {}),
+    };
+
+    const orderByMap: Record<
+      ListPaymentsQuery['sort'],
+      Prisma.PaymentOrderByWithRelationInput
+    > = {
+      newest: { created_at: 'desc' },
+      oldest: { created_at: 'asc' },
+      amount_desc: { amount: 'desc' },
+      amount_asc: { amount: 'asc' },
+    };
+
+    const [items, total] = await Promise.all([
+      prisma.payment.findMany({
+        where,
+        include: adminPaymentInclude,
+        orderBy: orderByMap[query.sort],
+        ...getPaginationArgs(query.page, query.limit),
+      }),
+      prisma.payment.count({ where }),
+    ]);
+
+    return { items, total, page: query.page, limit: query.limit };
+  },
+
+  async deleteAppointment(id: string) {
+    return prisma.$transaction(async (tx) => {
+      const appointment = await tx.appointment.findUnique({
+        where: { id },
+        include: {
+          slot: true,
+          _count: { select: { payments: true } },
+        },
+      });
+      if (!appointment) throw ApiError.notFound('Appointment not found');
+      if (appointment._count.payments > 0) {
+        throw ApiError.conflict(
+          'Appointments with payment records cannot be deleted. Cancel it instead to keep the payment history.',
+        );
+      }
+
+      await tx.appointment.delete({ where: { id } });
+      if (appointment.slot.status === slot_status.BOOKED) {
+        await tx.appointmentSlot.update({
+          where: { id: appointment.slot_id },
+          data: { status: slot_status.AVAILABLE },
+        });
+      }
+      return { id };
+    });
   },
 
   async updateUser(actorId: string, userId: string, input: UpdateUserInput) {

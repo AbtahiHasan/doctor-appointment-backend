@@ -7,6 +7,7 @@ import type {
   ListAppointmentsQuery,
   ListDoctorsQuery,
   ListPatientsQuery,
+  ListPaymentsQuery,
   ListUsersQuery,
   UpdateDoctorInput,
   UpdateUserInput,
@@ -54,6 +55,18 @@ export const adminController = {
 
   getAppointment: asyncHandler(async (req: Request, res: Response) => {
     return sendSuccess(res, await adminService.getAppointment(req.params.id as string));
+  }),
+
+  deleteAppointment: asyncHandler(async (req: Request, res: Response) => {
+    await adminService.deleteAppointment(req.params.id as string);
+    return sendSuccess(res, null, httpStatus.OK, 'Appointment deleted');
+  }),
+
+  listPayments: asyncHandler(async (req: Request, res: Response) => {
+    const result = await adminService.listPayments(
+      req.query as unknown as ListPaymentsQuery,
+    );
+    return sendPaginated(res, result);
   }),
 
   listPatients: asyncHandler(async (req: Request, res: Response) => {

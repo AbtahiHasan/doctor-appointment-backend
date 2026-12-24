@@ -8,6 +8,7 @@ import {
   listAppointmentsQuerySchema,
   listDoctorsQuerySchema,
   listPatientsQuerySchema,
+  listPaymentsQuerySchema,
   listUsersQuerySchema,
   updateDoctorApprovalSchema,
   updateDoctorSchema,
@@ -44,6 +45,13 @@ router.get(
   validate(idParamSchema, 'params'),
   adminController.getAppointment,
 );
+router.delete(
+  '/appointments/:id',
+  validate(idParamSchema, 'params'),
+  adminController.deleteAppointment,
+);
+
+router.get('/payments', validate(listPaymentsQuerySchema, 'query'), adminController.listPayments);
 
 router.get('/patients', validate(listPatientsQuerySchema, 'query'), adminController.listPatients);
 
