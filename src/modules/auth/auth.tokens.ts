@@ -5,12 +5,17 @@ import { config } from '../../config';
 import { prisma } from '../../prisma/client';
 import type { AuthUser } from '../../types/express';
 
+export interface TokenPair {
+  accessToken: string;
+  refreshToken: string;
+}
+
 function baseCookieOptions(): CookieOptions {
   const isProd = config.app.isProduction;
   return {
-       httpOnly: false,
-       secure: false,
-       sameSite: "none",
+    httpOnly: true,
+    secure: isProd,
+    sameSite: isProd ? 'none' : 'lax',
   };
 }
 
@@ -18,7 +23,12 @@ export function hashToken(token: string): string {
   return createHash('sha256').update(token).digest('hex');
 }
 
-export async function issueTokens(res: Response, user: AuthUser): Promise<void> {
+/**
+ * Creates an access/refresh token pair and persists the refresh token hash.
+ * Tokens are returned to the caller (API response body) rather than set as
+ * cookies — the client stores them and sends the access token as a bearer.
+ */
+export async function createTokens(user: AuthUser): Promise<TokenPair> {
   const accessToken = jwt.sign(
     { role: user.role },
     config.auth.accessSecret,
@@ -36,16 +46,10 @@ export async function issueTokens(res: Response, user: AuthUser): Promise<void> 
     data: { user_id: user.id, token_hash: hashToken(refreshToken), expires_at: expiresAt },
   });
 
-  res.cookie(config.auth.accessCookieName, accessToken, {
-    ...baseCookieOptions(),
-    path: '/',
-  });
-  res.cookie(config.auth.refreshCookieName, refreshToken, {
-    ...baseCookieOptions(),
-    path: config.auth.refreshCookiePath,
-  });
+  return { accessToken, refreshToken };
 }
 
+/** Clears cookies left behind by the previous cookie-based auth flow. */
 export function clearAuthCookies(res: Response): void {
   res.clearCookie(config.auth.accessCookieName, { ...baseCookieOptions(), path: '/' });
   res.clearCookie(config.auth.refreshCookieName, {

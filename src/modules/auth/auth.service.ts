@@ -1,12 +1,11 @@
 import { auth_provider, user_role, type Prisma, type User } from '@prisma/client';
 import bcrypt from 'bcryptjs';
-import type { Response } from 'express';
 import { config } from '../../config';
 import { prisma } from '../../prisma/client';
 import { ApiError } from '../../shared/ApiError';
 import type { AuthUser } from '../../types/express';
 import { exchangeCodeForProfile, type GoogleProfile } from './auth.google';
-import { hashToken, issueTokens } from './auth.tokens';
+import { createTokens, hashToken, type TokenPair } from './auth.tokens';
 import type { LoginInput, RegisterInput } from './auth.validation';
 
 export const publicUserSelect = {
@@ -130,7 +129,9 @@ export const authService = {
     });
   },
 
-  async rotateRefreshToken(res: Response, refreshToken: string | undefined): Promise<PublicUser> {
+  async rotateRefreshToken(
+    refreshToken: string | undefined,
+  ): Promise<{ user: PublicUser; tokens: TokenPair }> {
     if (!refreshToken) throw ApiError.unauthorized('Refresh token required');
 
     const stored = await prisma.refreshToken.findUnique({
@@ -146,8 +147,8 @@ export const authService = {
       where: { id: stored.id },
       data: { revoked_at: new Date() },
     });
-    await issueTokens(res, toAuthUser(stored.user));
-    return stored.user;
+    const tokens = await createTokens(toAuthUser(stored.user));
+    return { user: stored.user, tokens };
   },
 
   async logout(refreshToken: string | undefined): Promise<void> {

@@ -5,7 +5,12 @@ import { config } from '../config';
 import { ApiError } from './ApiError';
 
 export function authenticate(req: Request, _res: Response, next: NextFunction) {
-  const token = req.cookies?.[config.auth.accessCookieName] as string | undefined;
+  const header = req.headers.authorization;
+  const bearer = header?.startsWith('Bearer ') ? header.slice(7).trim() : undefined;
+  // Bearer is the primary transport; the cookie fallback keeps sessions from
+  // the previous cookie-based flow working until they expire.
+  const token =
+    bearer || (req.cookies?.[config.auth.accessCookieName] as string | undefined);
   if (!token) {
     return next(ApiError.unauthorized('Authentication required'));
   }

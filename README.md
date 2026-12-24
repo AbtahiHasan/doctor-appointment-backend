@@ -9,7 +9,7 @@ own routes, controller, service and Zod validation.
 - Node.js, Express 5, TypeScript
 - Prisma ORM + PostgreSQL
 - Zod validation
-- JWT auth in httpOnly cookies (access + refresh) and Google OAuth
+- JWT auth (bearer access + rotating refresh tokens) and Google OAuth
 - SSLCommerz sandbox payments
 - bcrypt password hashing, with CORS locked to the frontend origin
 
@@ -53,8 +53,8 @@ See `.env.example`. The important ones:
 | `JWT_ACCESS_SECRET` | Secret for access tokens |
 | `JWT_ACCESS_EXPIRES_IN` | Access token lifetime (default `5m`) |
 | `REFRESH_TOKEN_EXPIRES_DAYS` | Refresh token lifetime |
-| `ACCESS_TOKEN_COOKIE_NAME` | Access cookie name (default `access_token`) |
-| `REFRESH_TOKEN_COOKIE_NAME` | Refresh cookie name (default `refresh_token`) |
+| `ACCESS_TOKEN_COOKIE_NAME` | Legacy access cookie name, cleared on logout (default `access_token`) |
+| `REFRESH_TOKEN_COOKIE_NAME` | Legacy refresh cookie name, cleared on logout (default `refresh_token`) |
 | `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` / `GOOGLE_CALLBACK_URL` | Google OAuth |
 | `SSLCOMMERZ_STORE_ID` / `SSLCOMMERZ_STORE_PASSWORD` | Sandbox credentials |
 | `SSLCOMMERZ_SANDBOX` | `true` for sandbox |
@@ -168,11 +168,21 @@ return `{ data: [...], meta: { page, limit, total, totalPages } }`.
 
 ### Token storage
 
-Access and refresh tokens are stored in **httpOnly cookies**, never returned in a
-JSON body. The access cookie is short-lived; the refresh cookie is path-scoped to
-the auth routes. JavaScript cannot read either token, which removes the
-`localStorage` XSS exfiltration risk. CORS is restricted to `FRONTEND_URL` with
-`credentials: true`.
+Login, registration and refresh responses return a token pair in the JSON body:
+a short-lived JWT access token and a rotating opaque refresh token. The client
+stores them in `localStorage` and sends the access token as
+`Authorization: Bearer <token>`. Refresh tokens are persisted only as SHA-256
+hashes in the `refresh_tokens` table; each refresh rotates the token and revokes
+the previous row. Logout revokes the submitted refresh token and clears legacy
+auth cookies.
+
+Because tokens are readable by JavaScript, the deployment relies on a strict CSP
+and short access-token lifetimes. Google sign-in never puts tokens in a URL: the
+OAuth callback redirects with a single-use, 60-second code that the frontend
+exchanges at `POST /api/auth/google/exchange`.
+
+The bearer transport also means `Authorization` triggers CORS preflight; CORS
+remains restricted to `FRONTEND_URL`.
 
 ### Payment verification
 
