@@ -5,6 +5,7 @@ import {
   type Prisma,
 } from '@prisma/client';
 import { prisma } from '../../prisma/client';
+import type { ListAppointmentsQuery } from './appointments.validation';
 import { ApiError } from '../../shared/ApiError';
 
 const appointmentInclude = {
@@ -118,31 +119,84 @@ export const appointmentsService = {
     });
   },
 
-  async listForPatient(patientUserId: string, status?: AppointmentStatus) {
+  async listForPatient(patientUserId: string, query: ListAppointmentsQuery) {
     const profile = await prisma.patientProfile.findUnique({
       where: { user_id: patientUserId },
     });
-    if (!profile) return [];
-    return prisma.appointment.findMany({
-      where: { patient_id: profile.id, ...(status ? { status } : {}) },
-      include: appointmentInclude,
-      orderBy: [{ slot: { slot_date: 'desc' } }, { slot: { start_time: 'desc' } }],
-    });
+    const page = query.page;
+    const limit = query.limit;
+    if (!profile) return { items: [], total: 0, page, limit };
+
+    const where: Prisma.AppointmentWhereInput = {
+      patient_id: profile.id,
+      ...(query.status ? { status: query.status } : {}),
+      ...(query.q
+        ? {
+            slot: {
+              doctor_profile: {
+                user: { name: { contains: query.q, mode: 'insensitive' as const } },
+              },
+            },
+          }
+        : {}),
+    };
+    const dir = query.sort === 'date_asc' ? 'asc' : 'desc';
+    const [items, total] = await Promise.all([
+      prisma.appointment.findMany({
+        where,
+        include: appointmentInclude,
+        orderBy: [{ slot: { slot_date: dir } }, { slot: { start_time: dir } }],
+        skip: (page - 1) * limit,
+        take: limit,
+      }),
+      prisma.appointment.count({ where }),
+    ]);
+    return { items, total, page, limit };
   },
 
-  async listForDoctor(doctorUserId: string, status?: AppointmentStatus) {
+  async getMine(appointmentId: string, patientUserId: string) {
+    const appointment = await prisma.appointment.findUnique({
+      where: { id: appointmentId },
+      include: appointmentInclude,
+    });
+    if (!appointment) throw ApiError.notFound('Appointment not found');
+    if (appointment.patient.user_id !== patientUserId) {
+      throw ApiError.forbidden('You can only view your own appointments');
+    }
+    return appointment;
+  },
+
+  async listForDoctor(doctorUserId: string, query: ListAppointmentsQuery) {
     const doctor = await prisma.doctorProfile.findUnique({
       where: { user_id: doctorUserId },
     });
     if (!doctor) throw ApiError.notFound('Doctor profile not found');
-    return prisma.appointment.findMany({
-      where: {
-        slot: { doctor_id: doctor.id },
-        ...(status ? { status } : {}),
-      },
-      include: appointmentInclude,
-      orderBy: [{ slot: { slot_date: 'asc' } }, { slot: { start_time: 'asc' } }],
-    });
+
+    const where: Prisma.AppointmentWhereInput = {
+      slot: { doctor_id: doctor.id },
+      ...(query.q
+        ? {
+            patient: {
+              user: { name: { contains: query.q, mode: 'insensitive' as const } },
+            },
+          }
+        : {}),
+      ...(query.status ? { status: query.status } : {}),
+    };
+    const dir = query.sort === 'date_desc' ? 'desc' : 'asc';
+    const page = query.page;
+    const limit = query.limit;
+    const [items, total] = await Promise.all([
+      prisma.appointment.findMany({
+        where,
+        include: appointmentInclude,
+        orderBy: [{ slot: { slot_date: dir } }, { slot: { start_time: dir } }],
+        skip: (page - 1) * limit,
+        take: limit,
+      }),
+      prisma.appointment.count({ where }),
+    ]);
+    return { items, total, page, limit };
   },
 
   async cancel(appointmentId: string, patientUserId: string, reason?: string) {

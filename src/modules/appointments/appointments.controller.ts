@@ -1,9 +1,9 @@
-import type { appointment_status } from '@prisma/client';
 import httpStatus from 'http-status';
 import type { Request, Response } from 'express';
 import { asyncHandler } from '../../shared/asyncHandler';
 import { sendSuccess } from '../../shared/ApiResponse';
 import { appointmentsService } from './appointments.service';
+import type { ListAppointmentsQuery } from './appointments.validation';
 
 export const appointmentsController = {
   book: asyncHandler(async (req: Request, res: Response) => {
@@ -12,17 +12,36 @@ export const appointmentsController = {
   }),
 
   listMine: asyncHandler(async (req: Request, res: Response) => {
+    const { items, total, page, limit } = await appointmentsService.listForPatient(
+      req.user!.id,
+      req.query as unknown as ListAppointmentsQuery,
+    );
+    return sendSuccess(res, items, httpStatus.OK, 'OK', {
+      page,
+      limit,
+      total,
+      totalPages: Math.max(1, Math.ceil(total / limit)),
+    });
+  }),
+
+  getMine: asyncHandler(async (req: Request, res: Response) => {
     return sendSuccess(
       res,
-      await appointmentsService.listForPatient(req.user!.id, req.query.status as appointment_status | undefined),
+      await appointmentsService.getMine(req.params.id as string, req.user!.id),
     );
   }),
 
   listForDoctor: asyncHandler(async (req: Request, res: Response) => {
-    return sendSuccess(
-      res,
-      await appointmentsService.listForDoctor(req.user!.id, req.query.status as appointment_status | undefined),
+    const { items, total, page, limit } = await appointmentsService.listForDoctor(
+      req.user!.id,
+      req.query as unknown as ListAppointmentsQuery,
     );
+    return sendSuccess(res, items, httpStatus.OK, 'OK', {
+      page,
+      limit,
+      total,
+      totalPages: Math.max(1, Math.ceil(total / limit)),
+    });
   }),
 
   cancel: asyncHandler(async (req: Request, res: Response) => {

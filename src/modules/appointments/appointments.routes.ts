@@ -26,4 +26,7 @@ router.patch('/:id/confirm', requireRole(user_role.DOCTOR), validate(idParamSche
 router.patch('/:id/reject', requireRole(user_role.DOCTOR), validate(idParamSchema, 'params'), validate(rejectAppointmentSchema), appointmentsController.reject);
 router.patch('/:id/complete', requireRole(user_role.DOCTOR), validate(idParamSchema, 'params'), appointmentsController.complete);
 
+// Keep this last so static paths like /doctor are matched first.
+router.get('/:id', requireRole(user_role.PATIENT), validate(idParamSchema, 'params'), appointmentsController.getMine);
+
 export default router;
