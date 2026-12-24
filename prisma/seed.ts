@@ -6,7 +6,11 @@ import { doctorsService } from '../src/modules/doctors/doctors.service';
 
 const DOCTOR_PASSWORD = 'Doctor@123';
 const ADMIN_PASSWORD = 'Admin@123';
-const ADMIN_EMAIL = 'admin@admin.local';
+const PATIENT_PASSWORD = 'Patient@123';
+const ADMIN_EMAIL = 'admin@gmail.com';
+const LEGACY_ADMIN_EMAIL = 'admin@admin.local';
+const DOCTOR_EMAIL = 'doctor@gmail.com';
+const PATIENT_EMAIL = 'patient@gmail.com';
 
 interface DoctorSeed {
   name: string;
@@ -156,6 +160,68 @@ const DOCTORS: DoctorSeed[] = [
   },
 ];
 
+const DEMO_DOCTOR: DoctorSeed = {
+  name: 'Dr. Demo Doctor',
+  email: DOCTOR_EMAIL,
+  specializationName: 'Cardiology',
+  license: 'BMDC-2001',
+  qualification: 'MBBS, MD (Cardiology)',
+  experienceYears: 10,
+  fee: 1000,
+};
+
+interface LocalUserSeed {
+  name: string;
+  email: string;
+  password: string;
+  role: user_role;
+}
+
+/**
+ * Idempotently create or refresh a local (email/password) account. The password
+ * hash is always rewritten so the credentials documented in the READMEs stay
+ * valid even when the seed is re-run against an existing database.
+ */
+async function upsertLocalUser(seed: LocalUserSeed) {
+  const passwordHash = await bcrypt.hash(seed.password, config.auth.bcryptRounds);
+  const existing = await prisma.user.findUnique({ where: { email: seed.email } });
+
+  if (!existing) {
+    return prisma.user.create({
+      data: {
+        name: seed.name,
+        email: seed.email,
+        password_hash: passwordHash,
+        role: seed.role,
+        is_verified: true,
+        is_active: true,
+        auth_accounts: {
+          create: { provider: auth_provider.LOCAL, provider_account_id: seed.email },
+        },
+      },
+    });
+  }
+
+  const user = await prisma.user.update({
+    where: { id: existing.id },
+    data: {
+      name: seed.name,
+      password_hash: passwordHash,
+      role: seed.role,
+      is_verified: true,
+      is_active: true,
+    },
+  });
+
+  await prisma.authAccount.upsert({
+    where: { user_id_provider: { user_id: user.id, provider: auth_provider.LOCAL } },
+    update: { provider_account_id: seed.email },
+    create: { user_id: user.id, provider: auth_provider.LOCAL, provider_account_id: seed.email },
+  });
+
+  return user;
+}
+
 async function seedSpecializations() {
   const specs = [
     'Cardiology',
@@ -177,22 +243,12 @@ async function seedSpecializations() {
 }
 
 async function seedDoctor(seed: DoctorSeed, specializationId: string) {
-  let user = await prisma.user.findUnique({ where: { email: seed.email } });
-  if (!user) {
-    user = await prisma.user.create({
-      data: {
-        name: seed.name,
-        email: seed.email,
-        password_hash: await bcrypt.hash(DOCTOR_PASSWORD, config.auth.bcryptRounds),
-        role: user_role.DOCTOR,
-        is_verified: true,
-        is_active: true,
-        auth_accounts: {
-          create: { provider: auth_provider.LOCAL, provider_account_id: seed.email },
-        },
-      },
-    });
-  }
+  const user = await upsertLocalUser({
+    name: seed.name,
+    email: seed.email,
+    password: DOCTOR_PASSWORD,
+    role: user_role.DOCTOR,
+  });
 
   const profile = await prisma.doctorProfile.upsert({
     where: { user_id: user.id },
@@ -241,46 +297,77 @@ async function seedDoctor(seed: DoctorSeed, specializationId: string) {
 }
 
 async function seedAdmin() {
-  const passwordHash = await bcrypt.hash(ADMIN_PASSWORD, config.auth.bcryptRounds);
-  const existing = await prisma.user.findUnique({ where: { email: ADMIN_EMAIL } });
-
-  if (existing) {
-    await prisma.user.update({
-      where: { id: existing.id },
-      data: {
-        role: user_role.ADMIN,
-        is_verified: true,
-        is_active: true,
-      },
-    });
-  } else {
-    await prisma.user.create({
-      data: {
-        name: 'System Admin',
-        email: ADMIN_EMAIL,
-        password_hash: passwordHash,
-        role: user_role.ADMIN,
-        is_verified: true,
-        is_active: true,
-        auth_accounts: {
-          create: { provider: auth_provider.LOCAL, provider_account_id: ADMIN_EMAIL },
-        },
-      },
-    });
+  // Move an existing legacy admin to the documented address instead of
+  // creating a second ADMIN account in databases seeded before this change.
+  const current = await prisma.user.findUnique({ where: { email: ADMIN_EMAIL } });
+  if (!current) {
+    const legacy = await prisma.user.findUnique({ where: { email: LEGACY_ADMIN_EMAIL } });
+    if (legacy) {
+      await prisma.user.update({
+        where: { id: legacy.id },
+        data: { email: ADMIN_EMAIL },
+      });
+      await prisma.authAccount.updateMany({
+        where: { user_id: legacy.id, provider: auth_provider.LOCAL },
+        data: { provider_account_id: ADMIN_EMAIL },
+      });
+      console.log(`Migrated admin ${LEGACY_ADMIN_EMAIL} -> ${ADMIN_EMAIL}`);
+    }
   }
 
-  console.log(`Seeded admin ${ADMIN_EMAIL} (password: ${ADMIN_PASSWORD})`);
+  await upsertLocalUser({
+    name: 'System Admin',
+    email: ADMIN_EMAIL,
+    password: ADMIN_PASSWORD,
+    role: user_role.ADMIN,
+  });
+}
+
+async function seedPatient() {
+  const user = await upsertLocalUser({
+    name: 'Demo Patient',
+    email: PATIENT_EMAIL,
+    password: PATIENT_PASSWORD,
+    role: user_role.PATIENT,
+  });
+
+  await prisma.patientProfile.upsert({
+    where: { user_id: user.id },
+    update: {},
+    create: {
+      user_id: user.id,
+      date_of_birth: new Date('1995-06-15'),
+      address: 'House 12, Road 5, Dhanmondi, Dhaka',
+    },
+  });
+
+  console.log(`Seeded patient ${PATIENT_EMAIL} (profile ready)`);
 }
 
 async function main() {
   await seedAdmin();
+
   const specializations = await seedSpecializations();
+
+  const demoSpecId = specializations.get(DEMO_DOCTOR.specializationName);
+  if (!demoSpecId) throw new Error(`Missing specialization ${DEMO_DOCTOR.specializationName}`);
+  await seedDoctor(DEMO_DOCTOR, demoSpecId);
+
   for (const seed of DOCTORS) {
     const specId = specializations.get(seed.specializationName);
     if (!specId) throw new Error(`Missing specialization ${seed.specializationName}`);
     await seedDoctor(seed, specId);
   }
-  console.log('Seed complete. Doctor password for all seeded doctors:', DOCTOR_PASSWORD);
+
+  await seedPatient();
+
+  console.log('\nDemo logins (one per role):');
+  console.table([
+    { Role: 'Admin', Email: ADMIN_EMAIL, Password: ADMIN_PASSWORD },
+    { Role: 'Doctor', Email: DOCTOR_EMAIL, Password: DOCTOR_PASSWORD },
+    { Role: 'Patient', Email: PATIENT_EMAIL, Password: PATIENT_PASSWORD },
+  ]);
+  console.log('Other seeded doctors share the same password:', DOCTOR_PASSWORD);
 }
 
 main()
