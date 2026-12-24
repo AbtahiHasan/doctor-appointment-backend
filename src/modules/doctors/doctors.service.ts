@@ -8,6 +8,7 @@ import type {
   CreateDoctorInput,
   GenerateSlotsInput,
   UpdateMyProfileInput,
+  ListDoctorsQuery,
 } from './doctors.validation';
 
 const doctorInclude = {
@@ -60,20 +61,50 @@ export const doctorsService = {
     });
   },
 
-  async listDoctors(query: { specialization_id?: string; q?: string }) {
-    return prisma.doctorProfile.findMany({
-      where: {
-        is_approved: true,
-        ...(query.specialization_id
-          ? { specialization_id: query.specialization_id }
-          : {}),
-        ...(query.q
-          ? { user: { name: { contains: query.q, mode: 'insensitive' as const } } }
-          : {}),
-      },
-      include: doctorInclude,
-      orderBy: { created_at: 'desc' },
-    });
+  async listDoctors(query: ListDoctorsQuery) {
+    const where: Prisma.DoctorProfileWhereInput = {
+      is_approved: true,
+      ...(query.specialization_id
+        ? { specialization_id: query.specialization_id }
+        : {}),
+      ...(query.q
+        ? {
+            OR: [
+              { user: { name: { contains: query.q, mode: 'insensitive' as const } } },
+              {
+                specialization: {
+                  name: { contains: query.q, mode: 'insensitive' as const },
+                },
+              },
+            ],
+          }
+        : {}),
+    };
+
+    const orderByMap: Record<
+      ListDoctorsQuery['sort'],
+      Prisma.DoctorProfileOrderByWithRelationInput
+    > = {
+      newest: { created_at: 'desc' },
+      name_asc: { user: { name: 'asc' } },
+      fee_asc: { consultation_fee: { sort: 'asc', nulls: 'last' } },
+      fee_desc: { consultation_fee: { sort: 'desc', nulls: 'last' } },
+      experience_desc: { experience_years: { sort: 'desc', nulls: 'last' } },
+    };
+    const orderBy = orderByMap[query.sort];
+
+    const [items, total] = await Promise.all([
+      prisma.doctorProfile.findMany({
+        where,
+        include: doctorInclude,
+        orderBy,
+        skip: (query.page - 1) * query.limit,
+        take: query.limit,
+      }),
+      prisma.doctorProfile.count({ where }),
+    ]);
+
+    return { items, total, page: query.page, limit: query.limit };
   },
 
   async getById(id: string) {

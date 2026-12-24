@@ -33,10 +33,24 @@ export const updateMyProfileSchema = z.object({
   consultation_fee: z.coerce.number().positive().optional(),
 });
 
+export const doctorSortSchema = z.enum([
+  'newest',
+  'name_asc',
+  'fee_asc',
+  'fee_desc',
+  'experience_desc',
+]);
+
 export const listDoctorsQuerySchema = z.object({
   specialization_id: z.string().uuid().optional(),
   q: z.string().trim().max(100).optional(),
+  page: z.coerce.number().int().min(1).default(1),
+  limit: z.coerce.number().int().min(1).max(100).default(10),
+  sort: doctorSortSchema.default('newest'),
 });
+
+export type ListDoctorsQuery = z.infer<typeof listDoctorsQuerySchema>;
+export type DoctorSort = z.infer<typeof doctorSortSchema>;
 
 export const createAvailabilitySchema = z.object({
   day_of_week: z.coerce.number().int().min(0).max(6),

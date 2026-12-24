@@ -5,6 +5,7 @@ import { ApiError } from '../../shared/ApiError';
 import { asyncHandler } from '../../shared/asyncHandler';
 import { sendSuccess } from '../../shared/ApiResponse';
 import { doctorsService } from './doctors.service';
+import type { ListDoctorsQuery } from './doctors.validation';
 
 export const doctorsController = {
   create: asyncHandler(async (req: Request, res: Response) => {
@@ -13,7 +14,13 @@ export const doctorsController = {
   }),
 
   list: asyncHandler(async (req: Request, res: Response) => {
-    return sendSuccess(res, await doctorsService.listDoctors(req.query));
+    const { items, total, page, limit } = await doctorsService.listDoctors(req.query as unknown as ListDoctorsQuery);
+    return sendSuccess(res, items, httpStatus.OK, 'OK', {
+      page,
+      limit,
+      total,
+      totalPages: Math.max(1, Math.ceil(total / limit)),
+    });
   }),
 
   getById: asyncHandler(async (req: Request, res: Response) => {
