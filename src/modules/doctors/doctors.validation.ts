@@ -20,18 +20,34 @@ export const createDoctorSchema = z.object({
   specialization_id: z.string().uuid(),
   medical_license_number: z.string().trim().min(1).max(100),
   qualification: z.string().trim().max(255).optional(),
-  experience_years: z.coerce.number().int().min(0).max(80).optional(),
+  experience_years: z.coerce
+    .number({ error: 'Experience must be a whole number' })
+    .int()
+    .min(0)
+    .max(80)
+    .optional(),
   bio: z.string().trim().max(5000).optional(),
-  consultation_fee: z.coerce.number().positive().optional(),
+  consultation_fee: z.coerce
+    .number({ error: 'Consultation fee must be a number' })
+    .positive()
+    .optional(),
   is_approved: z.boolean().optional(),
 });
 
 export const updateMyProfileSchema = z.object({
   specialization_id: z.string().uuid().optional(),
   qualification: z.string().trim().max(255).optional(),
-  experience_years: z.coerce.number().int().min(0).max(80).optional(),
+  experience_years: z.coerce
+    .number({ error: 'Experience must be a whole number' })
+    .int()
+    .min(0)
+    .max(80)
+    .optional(),
   bio: z.string().trim().max(5000).optional(),
-  consultation_fee: z.coerce.number().positive().optional(),
+  consultation_fee: z.coerce
+    .number({ error: 'Consultation fee must be a number' })
+    .positive()
+    .optional(),
 });
 
 export const doctorSortSchema = z.enum([
@@ -53,10 +69,19 @@ export type ListDoctorsQuery = z.infer<typeof listDoctorsQuerySchema>;
 export type DoctorSort = z.infer<typeof doctorSortSchema>;
 
 export const createAvailabilitySchema = z.object({
-  day_of_week: z.coerce.number().int().min(0).max(6),
+  day_of_week: z.coerce
+    .number({ error: 'Day of week is required' })
+    .int()
+    .min(0)
+    .max(6),
   start_time: timeString,
   end_time: timeString,
-  slot_duration_minutes: z.coerce.number().int().positive().max(240).optional(),
+  slot_duration_minutes: z.coerce
+    .number({ error: 'Slot duration must be a number' })
+    .int()
+    .positive()
+    .max(240)
+    .optional(),
   is_active: z.boolean().optional(),
 });
 
