@@ -21,11 +21,12 @@ function getClient(): OAuth2Client {
   );
 }
 
-export function getGoogleAuthUrl(): string {
+export function getGoogleAuthUrl(state?: string): string {
   return getClient().generateAuthUrl({
     redirect_uri: config.google.callbackUrl,
     scope: ['openid', 'email', 'profile'],
     prompt: 'select_account',
+    ...(state ? { state } : {}),
   });
 }
 

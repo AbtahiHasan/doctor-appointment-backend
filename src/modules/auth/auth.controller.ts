@@ -23,8 +23,13 @@ export const authController = {
     return sendSuccess(res, user);
   }),
 
-  google: (_req: Request, res: Response) => {
-    res.redirect(getGoogleAuthUrl());
+  google: (req: Request, res: Response) => {
+    // Carry the intended post-login path through the OAuth round-trip. Only
+    // same-origin absolute paths are allowed to prevent open redirects.
+    const next = typeof req.query.next === 'string' ? req.query.next : '';
+    const state =
+      next.startsWith('/') && !next.startsWith('//') ? next : undefined;
+    res.redirect(getGoogleAuthUrl(state));
   },
 
   googleCallback: asyncHandler(async (req: Request, res: Response) => {
@@ -41,7 +46,12 @@ export const authController = {
         [user_role.ADMIN]: '/admin',
       };
       const frontendUrl = config.app.frontendUrl.replace(/\/$/, '');
-      res.redirect(`${frontendUrl}${roleHomePaths[authUser.role]}`);
+      const state = typeof req.query.state === 'string' ? req.query.state : '';
+      const next =
+        state.startsWith('/') && !state.startsWith('//') ? state : undefined;
+      res.redirect(
+        `${frontendUrl}${next && next.startsWith(roleHomePaths[authUser.role]) ? next : roleHomePaths[authUser.role]}`,
+      );
     } catch (err) {
       console.error('Google callback failed:', err);
       res.redirect(`${config.app.frontendUrl}/login?error=google_auth_failed`);
