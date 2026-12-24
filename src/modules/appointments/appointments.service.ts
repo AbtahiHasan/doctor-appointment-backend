@@ -1,5 +1,6 @@
 import {
   appointment_status,
+  payment_status,
   slot_status,
   type appointment_status as AppointmentStatus,
   type Prisma,
@@ -24,6 +25,11 @@ const appointmentInclude = {
     include: {
       user: { select: { id: true, name: true, email: true, avatar_url: true } },
     },
+  },
+  payments: {
+    orderBy: { created_at: 'desc' },
+    take: 1,
+    select: { id: true, status: true, amount: true, currency: true, transaction_id: true, paid_at: true },
   },
 } satisfies Prisma.AppointmentInclude;
 
@@ -245,6 +251,12 @@ export const appointmentsService = {
     return transition(appointmentId, fromMap[action], async (tx, appt) => {
       if (appt.slot.doctor_profile.user_id !== doctorUserId) {
         throw ApiError.forbidden('You can only manage your own appointments');
+      }
+      if (action === 'confirm') {
+        const paid = await tx.payment.findFirst({
+          where: { appointment_id: appt.id, status: payment_status.PAID },
+        });
+        if (!paid) throw ApiError.conflict('This appointment cannot be confirmed until the patient has paid');
       }
       await tx.appointment.update({
         where: { id: appt.id },

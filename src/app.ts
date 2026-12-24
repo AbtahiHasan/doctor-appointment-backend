@@ -8,6 +8,7 @@ import appointmentsRouter from './modules/appointments/appointments.routes';
 import doctorsRouter from './modules/doctors/doctors.routes';
 import notificationsRouter from './modules/notifications/notifications.routes';
 import patientsRouter from './modules/patients/patients.routes';
+import paymentsRouter from './modules/payments/payments.routes';
 import publicRouter from './modules/public/public.routes';
 import specializationsRouter from './modules/specializations/specializations.routes';
 import usersRouter from './modules/users/users.routes';
@@ -17,6 +18,7 @@ const app = express();
 
 app.use(cors({ origin: config.app.frontendUrl, credentials: true }));
 app.use(express.json());
+app.use(express.urlencoded({ extended: false }));
 app.use(cookieParser());
 app.use(morgan(config.app.isDevelopment ? 'dev' : 'combined'));
 
@@ -33,6 +35,7 @@ app.use('/api/doctors', doctorsRouter);
 app.use('/api/appointments', appointmentsRouter);
 app.use('/api/notifications', notificationsRouter);
 app.use('/api/patients', patientsRouter);
+app.use('/api/payments', paymentsRouter);
 
 app.use(notFound);
 app.use(errorHandler);

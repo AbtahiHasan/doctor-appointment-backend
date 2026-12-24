@@ -35,4 +35,23 @@ export const config = {
     callbackUrl: env.GOOGLE_CALLBACK_URL,
     isConfigured: googleIsConfigured,
   },
+  backendUrl: env.BACKEND_URL ?? `http://localhost:${env.PORT}`,
+  payments: {
+    expiryMinutes: env.PAYMENT_EXPIRY_MINUTES,
+  },
+  sslcommerz: (() => {
+    const isConfigured = Boolean(env.SSLCOMMERZ_STORE_ID && env.SSLCOMMERZ_STORE_PASSWORD);
+    const baseUrl = env.SSLCOMMERZ_SANDBOX
+      ? 'https://sandbox.sslcommerz.com'
+      : 'https://securepay.sslcommerz.com';
+    return {
+      storeId: env.SSLCOMMERZ_STORE_ID,
+      storePassword: env.SSLCOMMERZ_STORE_PASSWORD,
+      isSandbox: env.SSLCOMMERZ_SANDBOX,
+      isConfigured,
+      baseUrl,
+      gatewayUrl: `${baseUrl}/gwprocess/v4/api.php`,
+      validationUrl: `${baseUrl}/validator/api/validationserverAPI.php`,
+    };
+  })(),
 } as const;
