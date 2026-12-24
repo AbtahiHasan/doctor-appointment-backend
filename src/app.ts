@@ -8,6 +8,7 @@ import appointmentsRouter from './modules/appointments/appointments.routes';
 import doctorsRouter from './modules/doctors/doctors.routes';
 import notificationsRouter from './modules/notifications/notifications.routes';
 import patientsRouter from './modules/patients/patients.routes';
+import publicRouter from './modules/public/public.routes';
 import specializationsRouter from './modules/specializations/specializations.routes';
 import usersRouter from './modules/users/users.routes';
 import { errorHandler, notFound } from './shared/errorHandler';
@@ -26,6 +27,7 @@ app.get('/health', (_req, res) => {
 // ---- Modules (register each feature here) ----
 app.use('/api/auth', authRouter);
 app.use('/api/users', usersRouter);
+app.use('/api/public', publicRouter);
 app.use('/api/specializations', specializationsRouter);
 app.use('/api/doctors', doctorsRouter);
 app.use('/api/appointments', appointmentsRouter);

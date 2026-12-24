@@ -6,6 +6,9 @@ export function sendSuccess<T>(
   data: T,
   statusCode: number = httpStatus.OK,
   message = 'OK',
+  meta?: unknown,
 ): Response {
-  return res.status(statusCode).json({ success: true, message, data });
+  return res
+    .status(statusCode)
+    .json({ success: true, message, data, ...(meta !== undefined ? { meta } : {}) });
 }
