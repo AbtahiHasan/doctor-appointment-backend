@@ -18,7 +18,10 @@ router.use(authenticate);
 // Patient routes
 router.post('/', requireRole(user_role.PATIENT), validate(createAppointmentSchema), appointmentsController.book);
 router.get('/me', requireRole(user_role.PATIENT), validate(listAppointmentsQuerySchema, 'query'), appointmentsController.listMine);
-router.patch('/:id/cancel', requireRole(user_role.PATIENT), validate(idParamSchema, 'params'), validate(cancelAppointmentSchema), appointmentsController.cancel);
+// Patients and doctors both cancel through this route; the controller picks
+// the appropriate transition based on the caller's role.
+router.patch('/:id/cancel', validate(idParamSchema, 'params'), validate(cancelAppointmentSchema), appointmentsController.cancel);
+router.delete('/:id', requireRole(user_role.PATIENT), validate(idParamSchema, 'params'), appointmentsController.remove);
 
 // Doctor routes
 router.get('/doctor', requireRole(user_role.DOCTOR), validate(listAppointmentsQuerySchema, 'query'), appointmentsController.listForDoctor);

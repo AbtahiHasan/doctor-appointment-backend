@@ -9,6 +9,7 @@ import { prisma } from '../../prisma/client';
 import type { ListAppointmentsQuery } from './appointments.validation';
 import { ApiError } from '../../shared/ApiError';
 import { getPaginationArgs } from '../../shared/pagination';
+import { queueRefundForAppointment } from '../../shared/refunds';
 
 const appointmentInclude = {
   slot: {
@@ -98,6 +99,16 @@ export const appointmentsService = {
         throw ApiError.conflict('This slot is no longer available');
       }
 
+      // Claim the slot atomically: if another request booked it between the
+      // read above and here, this update matches zero rows and we abort.
+      const claimed = await tx.appointmentSlot.updateMany({
+        where: { id: slot.id, status: slot_status.AVAILABLE },
+        data: { status: slot_status.BOOKED },
+      });
+      if (claimed.count === 0) {
+        throw ApiError.conflict('This slot is no longer available');
+      }
+
       const appointment = await tx.appointment.create({
         data: {
           patient_id: patientProfile.id,
@@ -106,10 +117,6 @@ export const appointmentsService = {
           status: appointment_status.PENDING,
           consultation_fee: slot.doctor_profile.consultation_fee ?? undefined,
         },
-      });
-      await tx.appointmentSlot.update({
-        where: { id: slot.id },
-        data: { status: slot_status.BOOKED },
       });
       await notify(
         tx,
@@ -220,6 +227,11 @@ export const appointmentsService = {
           where: { id: appt.slot_id },
           data: { status: slot_status.AVAILABLE },
         });
+        await queueRefundForAppointment(
+          tx,
+          appt.id,
+          'Patient cancelled a paid appointment',
+        );
         await notify(
           tx,
           appt.slot.doctor_profile.user_id,
@@ -231,21 +243,64 @@ export const appointmentsService = {
     );
   },
 
+  async remove(appointmentId: string, patientUserId: string) {
+    return prisma.$transaction(async (tx) => {
+      const appointment = await tx.appointment.findUnique({
+        where: { id: appointmentId },
+        include: {
+          slot: true,
+          patient: true,
+          _count: { select: { payments: true } },
+        },
+      });
+      if (!appointment) throw ApiError.notFound('Appointment not found');
+      if (appointment.patient.user_id !== patientUserId) {
+        throw ApiError.forbidden('You can only delete your own appointments');
+      }
+      if (appointment._count.payments > 0) {
+        throw ApiError.conflict(
+          'This appointment has payment records and cannot be deleted. Cancel it instead to keep the payment history.',
+        );
+      }
+      const deletable: AppointmentStatus[] = [
+        appointment_status.PENDING,
+        appointment_status.CANCELLED,
+        appointment_status.REJECTED,
+      ];
+      if (!deletable.includes(appointment.status)) {
+        throw ApiError.conflict(
+          'Only pending or closed unpaid appointments can be deleted',
+        );
+      }
+
+      await tx.appointment.delete({ where: { id: appointmentId } });
+      if (appointment.slot.status === slot_status.BOOKED) {
+        await tx.appointmentSlot.update({
+          where: { id: appointment.slot_id },
+          data: { status: slot_status.AVAILABLE },
+        });
+      }
+      return { id: appointmentId };
+    });
+  },
+
   async doctorAction(
     appointmentId: string,
     doctorUserId: string,
-    action: 'confirm' | 'reject' | 'complete',
-    rejectionReason?: string,
+    action: 'confirm' | 'reject' | 'complete' | 'cancel',
+    reason?: string,
   ) {
     const fromMap: Record<typeof action, AppointmentStatus[]> = {
       confirm: [appointment_status.PENDING],
       reject: [appointment_status.PENDING],
       complete: [appointment_status.CONFIRMED],
+      cancel: [appointment_status.CONFIRMED],
     };
     const toMap: Record<typeof action, AppointmentStatus> = {
       confirm: appointment_status.CONFIRMED,
       reject: appointment_status.REJECTED,
       complete: appointment_status.COMPLETED,
+      cancel: appointment_status.CANCELLED,
     };
 
     return transition(appointmentId, fromMap[action], async (tx, appt) => {
@@ -262,22 +317,40 @@ export const appointmentsService = {
         where: { id: appt.id },
         data: {
           status: toMap[action],
-          ...(action === 'reject' ? { rejection_reason: rejectionReason } : {}),
+          ...(action === 'reject' ? { rejection_reason: reason } : {}),
+          ...(action === 'cancel' ? { cancellation_reason: reason } : {}),
         },
       });
-      if (action === 'reject') {
+      if (action === 'reject' || action === 'cancel') {
         await tx.appointmentSlot.update({
           where: { id: appt.slot_id },
           data: { status: slot_status.AVAILABLE },
         });
+      }
+      if (action === 'reject' || action === 'cancel') {
+        await queueRefundForAppointment(
+          tx,
+          appt.id,
+          action === 'reject'
+            ? 'Doctor rejected a paid appointment'
+            : 'Doctor cancelled a paid appointment',
+        );
       }
       const label =
         action === 'confirm'
           ? 'Appointment confirmed'
           : action === 'reject'
             ? 'Appointment rejected'
-            : 'Appointment completed';
-      await notify(tx, appt.patient.user_id, appt.id, label, `Your appointment was ${action === 'complete' ? 'completed' : `${action}ed`}.`);
+            : action === 'cancel'
+              ? 'Appointment cancelled'
+              : 'Appointment completed';
+      const message = {
+        confirm: 'Your appointment was confirmed.',
+        reject: 'The doctor rejected your appointment. Any payment will be refunded.',
+        cancel: 'The doctor cancelled your appointment. Any payment will be refunded.',
+        complete: 'Your appointment was completed.',
+      }[action];
+      await notify(tx, appt.patient.user_id, appt.id, label, message);
     });
   },
 };

@@ -6,6 +6,7 @@ import {
 import { config } from '../../config';
 import { prisma } from '../../prisma/client';
 import { ApiError } from '../../shared/ApiError';
+import { queueRefund } from '../../shared/refunds';
 
 function assertConfigured() {
   if (!config.sslcommerz.isConfigured) {
@@ -213,26 +214,30 @@ export const paymentsService = {
       });
 
       if (wasPending && payment.appointment.status === appointment_status.PENDING) {
-        await tx.appointment.update({
-          where: { id: payment.appointment_id },
-          data: { status: appointment_status.CONFIRMED },
-        });
-        await notify(tx, payment.appointment.patient.user_id, payment.appointment_id, 'Payment received', 'Your payment was successful and your appointment is confirmed.');
-        await notify(tx, payment.appointment.slot.doctor_profile.user_id, payment.appointment_id, 'Appointment paid', 'A patient paid for this appointment. It is now confirmed.');
+        // Payment is settled, but the appointment stays PENDING: the doctor
+        // confirms or rejects it explicitly.
+        await notify(
+          tx,
+          payment.appointment.patient.user_id,
+          payment.appointment_id,
+          'Payment received',
+          'Your payment was successful. Your booking is waiting for the doctor to confirm it.',
+        );
+        await notify(
+          tx,
+          payment.appointment.slot.doctor_profile.user_id,
+          payment.appointment_id,
+          'New paid booking',
+          'A patient completed payment. Please confirm or reject this appointment.',
+        );
       } else {
         // Money was captured, but this booking is no longer active (cancelled,
         // expired, or the checkout attempt was already superseded): refund it.
-        const existingRefund = await tx.refund.findFirst({ where: { payment_id: paid.id } });
-        if (!existingRefund) {
-          await tx.refund.create({
-            data: {
-              payment_id: paid.id,
-              amount: paid.amount,
-              reason: 'Payment completed after the appointment was cancelled',
-              status: 'PENDING',
-            },
-          });
-        }
+        await queueRefund(
+          tx,
+          paid.id,
+          'Payment completed after the appointment was cancelled',
+        );
         await notify(tx, payment.appointment.patient.user_id, payment.appointment_id, 'Refund requested', 'Your payment was received but this booking is no longer active. A refund has been queued.');
       }
       return paid;
