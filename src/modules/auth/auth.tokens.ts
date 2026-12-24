@@ -8,9 +8,9 @@ import type { AuthUser } from '../../types/express';
 function baseCookieOptions(): CookieOptions {
   const isProd = config.app.isProduction;
   return {
-    httpOnly: true,
-    secure: isProd,
-    sameSite: isProd ? 'none' : 'lax',
+       httpOnly: false,
+       secure: false,
+       sameSite: "none",
   };
 }
 
